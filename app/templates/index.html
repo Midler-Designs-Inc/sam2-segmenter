@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SAM2 Layer Segmenter</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Teko:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:      #0d0f14;
+    --surface: #151820;
+    --border:  #252a35;
+    --accent:  #e8c547;
+    --accent2: #4fc3f7;
+    --text:    #c8cdd8;
+    --dim:     #5a6070;
+    --mono:    'Share Tech Mono', monospace;
+    --display: 'Teko', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--mono); font-size: 13px;
+    height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 16px; border-bottom: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
+  }
+  header h1 {
+    font-family: var(--display); font-size: 26px; font-weight: 600;
+    letter-spacing: 3px; color: var(--accent); text-transform: uppercase;
+  }
+  header h1 span { color: var(--accent2); }
+  select {
+    background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); padding: 5px 10px; font-family: var(--mono);
+    font-size: 12px; cursor: pointer; outline: none;
+  }
+  select:hover { border-color: var(--accent2); }
+  .btn {
+    padding: 6px 12px; border: 1px solid var(--border);
+    background: transparent; color: var(--text); font-family: var(--mono);
+    font-size: 11px; cursor: pointer; letter-spacing: 1px;
+    transition: all 0.12s; text-transform: uppercase; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent2); color: var(--accent2); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn.primary  { background: var(--accent); border-color: var(--accent); color: #000; font-weight: bold; }
+  .btn.primary:hover:not(:disabled) { background: #f5d55a; color: #000; }
+  .btn.success  { background: #1a3d28; border-color: #4caf50; color: #4caf50; font-weight: bold; }
+  .btn.success:hover:not(:disabled) { background: #4caf50; color: #000; }
+  .btn.danger   { border-color: #e05555; color: #e05555; }
+  .btn.danger:hover:not(:disabled) { background: #e05555; color: #fff; }
+  .btn.save     { border-color: #4fc3f7; color: #4fc3f7; }
+  .btn.save:hover:not(:disabled) { background: #4fc3f7; color: #000; }
+  .sep { width: 1px; height: 22px; background: var(--border); flex-shrink: 0; }
+  .header-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .main { display: flex; flex: 1; overflow: hidden; }
+  .panel {
+    width: 190px; border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; flex-shrink: 0; background: var(--surface);
+  }
+  .panel.right { border-right: none; border-left: 1px solid var(--border); width: 220px; }
+  .panel-title {
+    font-family: var(--display); font-size: 15px; letter-spacing: 2px;
+    color: var(--dim); text-transform: uppercase;
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+  }
+  .panel-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; overflow-y: auto; }
+  .layer-btn {
+    display: flex; align-items: center; gap: 8px; padding: 10px;
+    border: 2px solid var(--border); background: transparent; color: var(--text);
+    font-family: var(--mono); font-size: 11px; cursor: pointer; text-align: left;
+    transition: all 0.12s; letter-spacing: 0.5px; width: 100%;
+  }
+  .layer-btn:hover { border-color: var(--accent2); }
+  .layer-btn.active { border-color: var(--accent); background: rgba(232,197,71,0.1); color: var(--accent); }
+  .layer-dot { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+  .tool-group { display: flex; gap: 4px; }
+  .tool-btn {
+    flex: 1; padding: 8px 4px; border: 1px solid var(--border);
+    background: transparent; color: var(--text); font-family: var(--mono);
+    font-size: 10px; cursor: pointer; text-align: center;
+    transition: all 0.12s; letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  .tool-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+  .tool-btn.active { border-color: var(--accent); background: rgba(232,197,71,0.12); color: var(--accent); }
+  .slider-row { display: flex; flex-direction: column; gap: 4px; }
+  .slider-label { font-size: 10px; color: var(--dim); letter-spacing: 1px; text-transform: uppercase; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .canvas-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; position: relative;
+    background: radial-gradient(ellipse at 30% 30%, rgba(79,195,247,0.03) 0%, transparent 60%), var(--bg);
+  }
+  #canvas { max-width: 100%; max-height: 100%; image-rendering: pixelated; cursor: crosshair; }
+  #paintCanvas {
+    position: absolute; max-width: 100%; max-height: 100%;
+    image-rendering: pixelated; pointer-events: none;
+  }
+  .canvas-hint {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    color: var(--dim); font-size: 11px; letter-spacing: 1px; pointer-events: none; white-space: nowrap;
+  }
+  .statusbar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 5px 14px; border-top: 1px solid var(--border);
+    background: var(--surface); font-size: 11px; color: var(--dim); flex-shrink: 0;
+  }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #4caf50; flex-shrink: 0; }
+  .status-dot.busy { background: var(--accent); animation: pulse 1s infinite; }
+  .status-dot.error { background: #e05555; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .divider { height: 1px; background: var(--border); margin: 2px 0; flex-shrink: 0; }
+  .hint-text { font-size: 10px; color: var(--dim); line-height: 1.7; }
+  .steps { display: flex; gap: 0; border: 1px solid var(--border); overflow: hidden; margin-bottom: 2px; }
+  .step {
+    flex: 1; padding: 6px 2px; text-align: center; font-size: 10px;
+    color: var(--dim); letter-spacing: 0.5px; text-transform: uppercase;
+    border-right: 1px solid var(--border); transition: all 0.2s;
+  }
+  .step:last-child { border-right: none; }
+  .step.active { color: var(--accent); background: rgba(232,197,71,0.1); }
+  .step.done   { color: #4caf50; }
+  #cleanResults  { font-size: 10px; color: #4caf50; line-height: 1.8; }
+  #exportResults { font-size: 10px; color: var(--accent); line-height: 1.8; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SAM2 <span>Paint</span></h1>
+  <select id="imageSelect"><option value="">── image ──</option></select>
+  <button class="btn" id="loadBtn" disabled>Load</button>
+  <div class="sep"></div>
+  <select id="paintSelect"><option value="">── load paint ──</option></select>
+  <button class="btn save" id="loadPaintBtn" disabled>Load Paint</button>
+  <button class="btn save" id="savePaintBtn" disabled>Save Paint</button>
+  <div class="header-right">
+    <button class="btn" id="undoBtn" disabled>↩ Undo <span id="undoCount"></span></button>
+    <button class="btn danger" id="clearLayerBtn" disabled>Clear Layer</button>
+    <button class="btn success" id="cleanBtn" disabled>✦ Clean &amp; Segment</button>
+    <button class="btn primary" id="exportBtn" disabled>Export</button>
+  </div>
+</header>
+
+<div class="main">
+
+  <div class="panel">
+    <div class="panel-title">Layers</div>
+    <div class="panel-body">
+      <div class="steps">
+        <div class="step active" id="step1">1 Paint</div>
+        <div class="step" id="step2">2 Clean</div>
+        <div class="step" id="step3">3 Export</div>
+      </div>
+      <div class="hint-text">Pick a color and scribble over those parts. Colors override each other.</div>
+      <div class="divider"></div>
+      <div id="layerList"></div>
+    </div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="canvas"></canvas>
+    <canvas id="paintCanvas"></canvas>
+    <div class="canvas-hint" id="hint">Select an image and click Load</div>
+  </div>
+
+  <div class="panel right">
+    <div class="panel-title">Tools</div>
+    <div class="panel-body">
+      <div class="tool-group">
+        <button class="tool-btn active" id="toolPaint" onclick="setTool('paint')">✏ Paint</button>
+        <button class="tool-btn" id="toolErase" onclick="setTool('erase')">✕ Erase</button>
+      </div>
+      <div class="slider-row">
+        <div class="slider-label">Brush: <span id="brushSizeLabel">30</span>px</div>
+        <input type="range" id="brushSize" min="4" max="150" value="30"
+               oninput="document.getElementById('brushSizeLabel').textContent=this.value">
+      </div>
+      <div class="divider"></div>
+      <div class="hint-text">
+        <b style="color:var(--text)">How to use:</b><br>
+        1. Select a layer color<br>
+        2. Scribble over those parts<br>
+        3. Switch layers, repeat<br>
+        4. <b style="color:#4caf50">Clean &amp; Segment</b><br>
+        5. Export<br><br>
+        Use <b style="color:var(--text)">Save Paint</b> to save your work and reload it next time without repainting.
+      </div>
+      <div class="divider"></div>
+      <div class="hint-text">
+        <b style="color:var(--text)">Shortcuts</b><br>
+        1/2/3 — layer &nbsp; P/E — tool<br>Ctrl+Z — undo
+      </div>
+      <div class="divider"></div>
+      <div id="cleanResults"></div>
+      <div id="exportResults"></div>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <div class="status-dot" id="statusDot"></div>
+  <span id="statusText">Ready</span>
+</div>
+
+<script>
+const LAYER_COLORS_HEX = ['#dc5050','#50b4ff','#50dc64','#ffc832','#c850ff','#ff8232'];
+
+let layerNames    = [];
+let activeLayer   = 0;
+let currentFile   = null;
+let tool          = 'paint';
+let painting      = false;
+let strokePoints  = [];
+let imageW = 0, imageH = 0;
+let undoRemaining = 0;
+let hasCleaned    = false;
+let lockedLayers  = new Set();
+
+const canvas      = document.getElementById('canvas');
+const ctx         = canvas.getContext('2d');
+const paintCanvas = document.getElementById('paintCanvas');
+const pCtx        = paintCanvas.getContext('2d');
+
+async function init() {
+  const res  = await fetch('/api/images');
+  const data = await res.json();
+  layerNames = data.layers;
+
+  data.images.forEach(name => {
+    const opt = document.createElement('option');
+    opt.value = opt.textContent = name;
+    document.getElementById('imageSelect').appendChild(opt);
+  });
+
+  // Populate paint saves dropdown
+  populatePaints(data.paints || []);
+  buildLayerList();
+}
+
+function populatePaints(paints) {
+  const sel = document.getElementById('paintSelect');
+  // Remove all except placeholder
+  while (sel.options.length > 1) sel.remove(1);
+  paints.forEach(name => {
+    const opt = document.createElement('option');
+    opt.value = opt.textContent = name;
+    sel.appendChild(opt);
+  });
+}
+
+function buildLayerList() {
+  const list = document.getElementById('layerList');
+  list.innerHTML = '';
+  layerNames.forEach((name, i) => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;gap:4px;align-items:stretch;';
+
+    const btn = document.createElement('button');
+    btn.className = 'layer-btn' + (i === activeLayer ? ' active' : '');
+    btn.id = `layer_${i}`;
+    btn.style.flex = '1';
+    btn.innerHTML = `
+      <div class="layer-dot" style="background:${LAYER_COLORS_HEX[i % LAYER_COLORS_HEX.length]}"></div>
+      <span>${name.replace(/_/g,' ')}</span>
+    `;
+    btn.addEventListener('click', () => switchLayer(i));
+
+    const lock = document.createElement('button');
+    lock.id = `lock_${i}`;
+    lock.title = 'Lock layer';
+    lock.style.cssText = 'padding:0 8px;border:1px solid var(--border);background:transparent;color:var(--dim);cursor:pointer;font-size:13px;transition:all 0.12s;';
+    lock.textContent = '🔓';
+    lock.addEventListener('click', (e) => { e.stopPropagation(); toggleLock(i); });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(lock);
+    list.appendChild(wrap);
+  });
+}
+
+function switchLayer(i) {
+  activeLayer = i;
+  document.querySelectorAll('.layer-btn').forEach((b, j) =>
+    b.classList.toggle('active', j === i));
+}
+
+function toggleLock(i) {
+  const lockBtn = document.getElementById(`lock_${i}`);
+  const layerBtn = document.getElementById(`layer_${i}`);
+  if (lockedLayers.has(i)) {
+    lockedLayers.delete(i);
+    lockBtn.textContent = '🔓';
+    lockBtn.style.color = 'var(--dim)';
+    lockBtn.style.borderColor = 'var(--border)';
+    layerBtn.style.opacity = '1';
+  } else {
+    lockedLayers.add(i);
+    lockBtn.textContent = '🔒';
+    lockBtn.style.color = '#e8c547';
+    lockBtn.style.borderColor = '#e8c547';
+    layerBtn.style.opacity = '0.5';
+  }
+}
+
+document.getElementById('imageSelect').addEventListener('change', e => {
+  document.getElementById('loadBtn').disabled = !e.target.value;
+});
+
+document.getElementById('loadBtn').addEventListener('click', async () => {
+  const filename = document.getElementById('imageSelect').value;
+  if (!filename) return;
+  setStatus('busy', 'Loading…');
+  document.getElementById('loadBtn').disabled = true;
+
+  const res  = await fetch('/api/load', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({filename}),
+  });
+  const data = await res.json();
+  currentFile = filename;
+  imageW = data.width;
+  imageH = data.height;
+  hasCleaned = false;
+
+  const img = new Image();
+  img.onload = () => {
+    canvas.width = paintCanvas.width = imageW;
+    canvas.height = paintCanvas.height = imageH;
+    ctx.drawImage(img, 0, 0);
+    pCtx.clearRect(0, 0, imageW, imageH);
+  };
+  img.src = 'data:image/png;base64,' + data.image_b64;
+
+  updateUndoCount(0);
+  enableControls(true);
+  setStep(1);
+  document.getElementById('hint').textContent = 'Pick a layer color and paint over those parts';
+  setStatus('ready', `Loaded ${filename}`);
+  document.getElementById('loadBtn').disabled = false;
+  document.getElementById('cleanResults').innerHTML = '';
+  document.getElementById('exportResults').innerHTML = '';
+});
+
+function enableControls(on) {
+  ['undoBtn','clearLayerBtn','cleanBtn','exportBtn','savePaintBtn'].forEach(id =>
+    document.getElementById(id).disabled = !on);
+}
+
+function setStep(n) {
+  [1,2,3].forEach(i => {
+    const el = document.getElementById(`step${i}`);
+    el.className = 'step' + (i === n ? ' active' : i < n ? ' done' : '');
+  });
+}
+
+// ── Canvas painting ───────────────────────────────────────────────
+function getCanvasPos(e) {
+  const rect   = canvas.getBoundingClientRect();
+  const scaleX = imageW / rect.width;
+  const scaleY = imageH / rect.height;
+  return [
+    Math.round((e.clientX - rect.left) * scaleX),
+    Math.round((e.clientY - rect.top)  * scaleY),
+  ];
+}
+
+canvas.addEventListener('mousedown', e => {
+  if (!currentFile) return;
+  painting = true; strokePoints = [];
+  const [x, y] = getCanvasPos(e);
+  strokePoints.push([x, y]);
+  drawStroke(x, y);
+});
+canvas.addEventListener('mousemove', e => {
+  if (!painting) return;
+  const [x, y] = getCanvasPos(e);
+  strokePoints.push([x, y]);
+  drawStroke(x, y);
+});
+canvas.addEventListener('mouseup',    () => { if (painting) finishStroke(); painting = false; });
+canvas.addEventListener('mouseleave', () => { if (painting) finishStroke(); painting = false; });
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  canvas.dispatchEvent(new MouseEvent('mousedown', {clientX: t.clientX, clientY: t.clientY}));
+}, {passive: false});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  canvas.dispatchEvent(new MouseEvent('mousemove', {clientX: t.clientX, clientY: t.clientY}));
+}, {passive: false});
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  canvas.dispatchEvent(new MouseEvent('mouseup', {}));
+}, {passive: false});
+
+function drawStroke(x, y) {
+  const size  = parseInt(document.getElementById('brushSize').value);
+  const color = tool === 'erase' ? 'rgba(0,0,0,1)' :
+    LAYER_COLORS_HEX[activeLayer % LAYER_COLORS_HEX.length];
+
+  pCtx.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+  pCtx.globalAlpha = tool === 'erase' ? 1.0 : 0.65;
+
+  if (strokePoints.length > 1) {
+    const prev = strokePoints[strokePoints.length - 2];
+    pCtx.beginPath();
+    pCtx.moveTo(prev[0], prev[1]);
+    pCtx.lineTo(x, y);
+    pCtx.strokeStyle = color;
+    pCtx.lineWidth   = size;
+    pCtx.lineCap     = 'round';
+    pCtx.lineJoin    = 'round';
+    pCtx.stroke();
+  } else {
+    pCtx.beginPath();
+    pCtx.arc(x, y, size / 2, 0, Math.PI * 2);
+    pCtx.fillStyle = color;
+    pCtx.fill();
+  }
+  pCtx.globalCompositeOperation = 'source-over';
+  pCtx.globalAlpha = 1.0;
+}
+
+async function finishStroke() {
+  if (strokePoints.length === 0) return;
+  const brushSize = parseInt(document.getElementById('brushSize').value);
+  const res = await fetch('/api/stroke', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      layer_idx: activeLayer, points: strokePoints,
+      brush_size: brushSize, erase: tool === 'erase', active_layer: activeLayer,
+      locked_layers: Array.from(lockedLayers),
+    }),
+  });
+  const data = await res.json();
+  if (data.composite_b64) {
+    updateCanvas(data.composite_b64);
+    pCtx.clearRect(0, 0, imageW, imageH);
+    updateUndoCount(data.undo_remaining ?? 0);
+    hasCleaned = false;
+  }
+  strokePoints = [];
+}
+
+function updateCanvas(b64) {
+  const img = new Image();
+  img.onload = () => { ctx.drawImage(img, 0, 0); };
+  img.src = 'data:image/png;base64,' + b64;
+}
+
+function updateUndoCount(n) {
+  undoRemaining = n;
+  document.getElementById('undoCount').textContent = n > 0 ? `(${n})` : '';
+  document.getElementById('undoBtn').disabled = n <= 0;
+}
+
+// ── Save / Load paint ─────────────────────────────────────────────
+document.getElementById('savePaintBtn').addEventListener('click', async () => {
+  if (!currentFile) return;
+  setStatus('busy', 'Saving paint…');
+  const res  = await fetch('/api/save_paint', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({filename: currentFile}),
+  });
+  const data = await res.json();
+  if (data.saved) {
+    setStatus('ready', `Paint saved → ${data.saved}`);
+    // Refresh paint list
+    const r2   = await fetch('/api/images');
+    const d2   = await r2.json();
+    populatePaints(d2.paints || []);
+    // Select the just-saved file
+    document.getElementById('paintSelect').value = data.saved;
+  } else {
+    setStatus('error', data.error || 'Save failed');
+  }
+});
+
+document.getElementById('paintSelect').addEventListener('change', e => {
+  document.getElementById('loadPaintBtn').disabled = !e.target.value || !currentFile;
+});
+
+document.getElementById('loadPaintBtn').addEventListener('click', async () => {
+  const paintName = document.getElementById('paintSelect').value;
+  if (!paintName || !currentFile) return;
+  setStatus('busy', 'Loading paint…');
+  const res  = await fetch('/api/load_paint', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({paint_name: paintName}),
+  });
+  const data = await res.json();
+  if (data.composite_b64) {
+    updateCanvas(data.composite_b64);
+    pCtx.clearRect(0, 0, imageW, imageH);
+    updateUndoCount(0);
+    hasCleaned = false;
+    setStep(1);
+    setStatus('ready', `Loaded paint: ${paintName}`);
+  } else {
+    setStatus('error', data.error || 'Load failed');
+  }
+});
+
+// ── Clean & Segment ───────────────────────────────────────────────
+document.getElementById('cleanBtn').addEventListener('click', async () => {
+  setStatus('busy', 'SAM2 cleaning all layers…');
+  setStep(2);
+  document.getElementById('cleanResults').innerHTML = '';
+  const res  = await fetch('/api/clean', {method: 'POST'});
+  const data = await res.json();
+  if (data.composite_b64) {
+    updateCanvas(data.composite_b64);
+    pCtx.clearRect(0, 0, imageW, imageH);
+    hasCleaned = true;
+    setStep(3);
+    document.getElementById('cleanResults').innerHTML =
+      data.results.map(r => `✓ ${r.layer.replace(/_/g,' ')}: ${r.px.toLocaleString()}px`).join('<br>');
+    setStatus('ready', 'Clean done — Export when ready, or keep painting');
+    document.getElementById('hint').textContent = 'Looks good? Export. Need changes? Keep painting.';
+  } else {
+    setStatus('error', data.error || 'Clean failed');
+    setStep(1);
+  }
+});
+
+// ── Undo ──────────────────────────────────────────────────────────
+async function doUndo() {
+  if (!currentFile || undoRemaining <= 0) return;
+  setStatus('busy', 'Undoing…');
+  const res  = await fetch('/api/undo', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({active_layer: activeLayer}),
+  });
+  const data = await res.json();
+  if (data.composite_b64) {
+    updateCanvas(data.composite_b64);
+    pCtx.clearRect(0, 0, imageW, imageH);
+    updateUndoCount(data.undo_remaining ?? 0);
+    hasCleaned = false; setStep(1);
+    setStatus('ready', 'Undone');
+  }
+}
+document.getElementById('undoBtn').addEventListener('click', doUndo);
+
+// ── Clear layer ───────────────────────────────────────────────────
+document.getElementById('clearLayerBtn').addEventListener('click', async () => {
+  if (!currentFile) return;
+  const res  = await fetch('/api/clear_layer', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({layer_idx: activeLayer, active_layer: activeLayer}),
+  });
+  const data = await res.json();
+  if (data.composite_b64) {
+    updateCanvas(data.composite_b64);
+    pCtx.clearRect(0, 0, imageW, imageH);
+    updateUndoCount(data.undo_remaining ?? 0);
+    hasCleaned = false; setStep(1);
+  }
+  setStatus('ready', `Cleared: ${layerNames[activeLayer]}`);
+});
+
+// ── Export ────────────────────────────────────────────────────────
+document.getElementById('exportBtn').addEventListener('click', async () => {
+  if (!currentFile) return;
+  setStatus('busy', 'Exporting…');
+  const res  = await fetch('/api/export', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({filename: currentFile, use_clean: hasCleaned}),
+  });
+  const data = await res.json();
+  document.getElementById('exportResults').innerHTML =
+    data.saved.map(f => `✓ ${f}`).join('<br>');
+  setStatus('ready', `Exported ${data.saved.length} layers`);
+});
+
+// ── Status & tools ────────────────────────────────────────────────
+function setStatus(type, msg) {
+  document.getElementById('statusDot').className =
+    'status-dot' + (type==='busy'?' busy':type==='error'?' error':'');
+  document.getElementById('statusText').textContent = msg;
+}
+function setTool(t) {
+  tool = t;
+  document.getElementById('toolPaint').classList.toggle('active', t === 'paint');
+  document.getElementById('toolErase').classList.toggle('active', t === 'erase');
+  canvas.style.cursor = t === 'erase' ? 'cell' : 'crosshair';
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); doUndo(); return; }
+  if (e.key === 'p' || e.key === 'P') setTool('paint');
+  if (e.key === 'e' || e.key === 'E') setTool('erase');
+  const n = parseInt(e.key);
+  if (!isNaN(n) && n >= 1 && n <= layerNames.length) switchLayer(n - 1);
+});
+
+init();
+</script>
+</body>
+</html>

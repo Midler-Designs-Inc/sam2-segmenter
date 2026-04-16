@@ -1,0 +1,21 @@
+services:
+  sam2-segmenter:
+    build: .
+    container_name: sam2-segmenter
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 40G
+        reservations:
+          devices:
+            - capabilities: [gpu]
+    shm_size: '16gb'
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./images:/images
+      - ./prompts.txt:/prompts/prompts.txt
+      - ./app:/app/app
